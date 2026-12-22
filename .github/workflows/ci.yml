@@ -1,0 +1,60 @@
+
+name: Ecommerce Microservices CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  build-and-test:
+    name: Build and Integration Test
+    runs-on: ubuntu-latest
+
+    steps:
+      # Step 1: Download source code
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      # Step 2: Validate Docker Compose
+      - name: Validate Compose configuration
+        run: docker compose config --quiet
+
+      # Step 3: Build all microservice images
+      - name: Build Docker images
+        run: docker compose build
+
+      # Step 4: Start all containers
+      - name: Start microservices
+        run: docker compose up -d
+
+      # Step 5: Wait for application health
+      - name: Wait for services
+        run: |
+          for i in {1..30}; do
+            if docker compose ps --all | grep -q "unhealthy"; then
+              echo "A service is unhealthy"
+              docker compose logs
+              exit 1
+            fi
+
+            if curl -fsS http://localhost:8080/actuator/health \
+              && curl -fsS http://localhost:3000/health \
+              && curl -fsS http://localhost:5001/health; then
+              echo "All services are responding"
+              exit 0
+            fi
+
+            echo "Waiting for services..."
+            sleep 5
+          done
+
+          echo "Services failed health checks"
+          docker compose logs
+          exit 1
+
+      # Step 6: Stop containers
+      - name: Cleanup
+        if: always()
+        run: docker compose down -v
